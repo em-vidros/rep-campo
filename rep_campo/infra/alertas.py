@@ -9,27 +9,41 @@ import urllib.request
 ULTIMO_ERRO_TG = ""
 
 
+def _mandar_telegram(token, chat, texto):
+    corpo = json.dumps({"chat_id": chat, "text": texto,
+                        "parse_mode": "HTML"}).encode()
+    req = urllib.request.Request(
+        "https://api.telegram.org/bot%s/sendMessage" % token,
+        data=corpo, headers={"Content-Type": "application/json"})
+    urllib.request.urlopen(req, timeout=20).read()
+
+
 def avisar(texto):
     # mesma regra do e-mail: ambiente primeiro, banco depois. Sem acesso ao
     # painel da hospedagem, a configuracao precisa caber no banco.
+    #
+    # TELEGRAM_CHAT_ID aceita varios destinos separados por virgula desde
+    # 16/11: o resumo diario passou a ser acompanhado tambem pela gerencia
+    # comercial, e um unico destino obrigaria a criar grupo no Telegram so
+    # para isso. Um destino que falha nao impede os outros - e fica no
+    # ULTIMO_ERRO_TG, senao sumiria sem ninguem notar.
+    global ULTIMO_ERRO_TG
     from rep_campo.infra import email as mod_email
     token = mod_email.conf("TELEGRAM_BOT_TOKEN")
-    chat = mod_email.conf("TELEGRAM_CHAT_ID")
+    chats = mod_email.destinatarios("TELEGRAM_CHAT_ID")
     webhook = mod_email.conf("SYNC_ALERTA_WEBHOOK")
     enviado = False
-    if token and chat:
-        try:
-            corpo = json.dumps({"chat_id": chat, "text": texto,
-                                "parse_mode": "HTML"}).encode()
-            req = urllib.request.Request(
-                "https://api.telegram.org/bot%s/sendMessage" % token,
-                data=corpo, headers={"Content-Type": "application/json"})
-            urllib.request.urlopen(req, timeout=20).read()
-            enviado = True
-        except Exception as exc:
-            global ULTIMO_ERRO_TG
-            ULTIMO_ERRO_TG = "Telegram: %s" % str(exc)[:200]
-            print("[--] %s" % ULTIMO_ERRO_TG)
+    falhas = []
+    if token:
+        for chat in chats:
+            try:
+                _mandar_telegram(token, chat, texto)
+                enviado = True
+            except Exception as exc:
+                falhas.append("%s -> %s" % (chat, str(exc)[:120]))
+    if falhas:
+        ULTIMO_ERRO_TG = ("Telegram: %s" % "; ".join(falhas))[:300]
+        print("[--] %s" % ULTIMO_ERRO_TG)
     if not enviado and webhook:
         try:
             req = urllib.request.Request(
