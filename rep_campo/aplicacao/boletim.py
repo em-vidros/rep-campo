@@ -3,6 +3,7 @@
 from datetime import date, datetime, timedelta, timezone
 
 from rep_campo.dominio import boletim as dom
+from rep_campo.dominio import feriados as dom_feriados
 from rep_campo.infra import repositorios as repo
 
 
@@ -11,13 +12,44 @@ def hoje_sp():
     return (datetime.now(timezone.utc) - timedelta(hours=3)).date()
 
 
+def feriados_extra():
+    """Datas que mudam por decreto a cada ano, fora da tabela fixa.
+
+    Formato na configuracao: "2026-12-24, 2026-10-15:ITZ" - sem base vale
+    para todas; com base, so para aquela.
+    """
+    from rep_campo.infra import email as mod_email
+    saida = {}
+    for item in (mod_email.conf("FERIADOS_EXTRA") or "").replace(";", ",").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        parte, _, base = item.partition(":")
+        try:
+            d = date.fromisoformat(parte.strip())
+        except ValueError:
+            continue
+        if base.strip():
+            saida[(d, base.strip().upper())] = "Feriado local"
+        else:
+            saida[d] = "Feriado"
+    return saida
+
+
 def montar(db, dia=None):
+    """Devolve (dia, texto, dados). `dados` diz se o dia tem expediente."""
     dia = dia or hoje_sp()
     segunda = dia - timedelta(days=dia.weekday())
     dados = repo.numeros_do_boletim(db, dia.isoformat(), segunda.isoformat())
     dados["fichas_do_dia"] = repo.fichas_do_dia(db, dia.isoformat())
     dados["total_do_dia"] = repo.contar_fichas_do_dia(db, dia.isoformat())
-    return dia, dom.montar(dia, dados)
+    extras = feriados_extra()
+    bases = sorted({r.get("base") for r in dados["reps"] if r.get("base")})
+    vale, por_base = dom_feriados.situacao_do_dia(dia, bases, extras)
+    dados["feriado_por_base"] = por_base
+    dados["feriados_extra"] = extras
+    dados["dia_util"] = vale
+    return dia, dom.montar(dia, dados), dados
 
 
 def ja_foi_hoje(db, dia):
@@ -45,7 +77,15 @@ def enviar(db, dia=None, forcar=False, mandar=None):
     """
     if mandar is None:
         from rep_campo.infra.alertas import avisar as mandar
-    dia, texto = montar(db, dia)
+    dia, texto, dados = montar(db, dia)
+    # domingo, ou feriado em TODAS as bases: nao ha expediente para cobrar.
+    # Acusar "0 de 8" num feriado e cobrar ausencia de quem nao devia trabalhar.
+    if not dados.get("dia_util", True):
+        motivos = sorted({v for v in (dados.get("feriado_por_base") or {}).values() if v})
+        _registrar(db, dia, 1, "")      # trava o dia: o agendador nao insiste
+        return {"enviado": False, "motivo": "sem_expediente",
+                "detalhe": ", ".join(motivos) or "domingo",
+                "dia": dia.isoformat()}
     if not forcar and ja_foi_hoje(db, dia):
         return {"enviado": False, "motivo": "ja_enviado_hoje",
                 "dia": dia.isoformat()}

@@ -20,11 +20,13 @@ def meta_do_dia(data):
     return META_DIA_UTIL if data.weekday() < DIAS_UTEIS else 0
 
 
-def situacao(feitas_hoje, feitas_semana, data):
+def situacao(feitas_hoje, feitas_semana, data, dias_uteis_vividos=None):
     alvo_dia = meta_do_dia(data)
-    dias_corridos = min(data.weekday() + 1, DIAS_UTEIS)   # seg=1 ... sex+=5
-    # o esperado ate aqui: so conta dia util ja vivido
-    esperado = META_DIA_UTIL * dias_corridos
+    if dias_uteis_vividos is None:
+        dias_uteis_vividos = min(data.weekday() + 1, DIAS_UTEIS)  # seg=1 ... sex+=5
+    # o esperado ate aqui: so conta dia util ja vivido. Feriado no meio da
+    # semana sai da conta - senao a meta cobra 8 fichas de um dia sem servico
+    esperado = META_DIA_UTIL * dias_uteis_vividos
     return {
         "meta_dia": alvo_dia,
         "meta_semana": META_SEMANA,

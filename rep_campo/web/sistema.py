@@ -125,7 +125,7 @@ def boletim_diario():
 def boletim_previa():
     """Ver o texto sem mandar nada."""
     from rep_campo.aplicacao import boletim as app_boletim
-    dia, texto = app_boletim.montar(dbmod.get_db())
+    dia, texto, _ = app_boletim.montar(dbmod.get_db())
     return jsonify({"dia": dia.isoformat(), "texto": texto})
 
 

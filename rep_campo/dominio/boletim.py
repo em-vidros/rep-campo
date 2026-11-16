@@ -5,6 +5,7 @@ O resumo existe para tornar a AUSENCIA visivel. Painel so mostra quem
 registrou; um dia sem ficha nenhuma nao aparece em lugar nenhum e some. Por
 isso o zero vem primeiro e com nome, e nao ha dia sem mensagem.
 """
+from .feriados import CIDADE_DA_BASE, dias_uteis_na_semana
 from .metas import META_DIA_UTIL, situacao
 
 DIAS = ["segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo"]
@@ -39,6 +40,9 @@ def _pct(parte, total):
 def montar(dia, dados):
     """dia = date; dados = saida de repositorios.numeros_do_boletim."""
     reps = dados.get("reps") or []
+    # feriado por base: o municipal de Sao Luis nao vale em Imperatriz
+    feriados = dados.get("feriado_por_base") or {}
+    extras = dados.get("feriados_extra") or {}
     fim_de_semana = dia.weekday() >= 5
     linhas = ["<b>REP Campo</b> · %s, %s" % (DIAS[dia.weekday()],
                                              dia.strftime("%d/%m"))]
@@ -50,6 +54,15 @@ def montar(dia, dados):
         nome = _como_chamam(r.get("nome"), r.get("login"))
         hoje = int(r.get("hoje") or 0)
         total_hoje += hoje
+        folga = feriados.get(r.get("base"))
+        if folga:
+            cidade = CIDADE_DA_BASE.get(r.get("base"), r.get("base") or "?")
+            linhas.append("%s  feriado em %s" % (_esc(nome).ljust(9), _esc(cidade)))
+            linhas.append("%s  %s" % (" " * 9, _esc(folga)))
+            if hoje:
+                linhas.append("%s  ainda registrou %d ficha%s"
+                              % (" " * 9, hoje, "s" if hoje > 1 else ""))
+            continue
         if fim_de_semana:
             linhas.append("%s  %d" % (_esc(nome).ljust(9), hoje))
         else:
@@ -70,7 +83,8 @@ def montar(dia, dados):
     for r in reps:
         nome = _como_chamam(r.get("nome"), r.get("login"))
         sem = int(r.get("semana") or 0)
-        s = situacao(int(r.get("hoje") or 0), sem, dia)
+        uteis = dias_uteis_na_semana(dia, r.get("base"), extras)
+        s = situacao(int(r.get("hoje") or 0), sem, dia, dias_uteis_vividos=uteis)
         soma_sem += sem
         soma_cli += int(r.get("clientes_semana") or 0)
         soma_gps += int(r.get("com_gps") or 0)

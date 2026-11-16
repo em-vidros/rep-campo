@@ -760,23 +760,25 @@ def numeros_do_boletim(db, dia, inicio_semana):
     linhas = [dict(r) for r in db.execute("""
         SELECT u.login, u.nome, u.base,
                COUNT(f.uuid) FILTER (WHERE {local} = %s) AS hoje,
-               COUNT(f.uuid) FILTER (WHERE {local} >= %s) AS semana,
-               COUNT(DISTINCT f.cliente_nome) FILTER (WHERE {local} >= %s)
+               COUNT(f.uuid) FILTER (WHERE {local} BETWEEN %s AND %s) AS semana,
+               COUNT(DISTINCT f.cliente_nome) FILTER (WHERE {local} BETWEEN %s AND %s)
                    AS clientes_semana,
-               COUNT(f.uuid) FILTER (WHERE {local} >= %s AND f.lat IS NOT NULL)
+               COUNT(f.uuid) FILTER (WHERE {local} BETWEEN %s AND %s AND f.lat IS NOT NULL)
                    AS com_gps,
-               COUNT(f.uuid) FILTER (WHERE {local} >= %s
+               COUNT(f.uuid) FILTER (WHERE {local} BETWEEN %s AND %s
                    AND COALESCE(TRIM(f.proximo_passo),'') <> '') AS com_passo,
-               ROUND(AVG(LENGTH(COALESCE(f.relato,''))) FILTER (WHERE {local} >= %s))
-                   AS relato_medio,
+               ROUND(AVG(LENGTH(COALESCE(f.relato,'')))
+                     FILTER (WHERE {local} BETWEEN %s AND %s)) AS relato_medio,
                MAX({local}) AS ultima_ficha
           FROM usuarios u
           LEFT JOIN fichas f ON f.usuario_login = u.login
          WHERE u.papel = 'rep' AND u.ativo = 1
          GROUP BY u.login, u.nome, u.base
          ORDER BY u.nome
-    """.replace("{local}", local), (dia, inicio_semana, inicio_semana,
-                                    inicio_semana, inicio_semana, inicio_semana))]
+    """.replace("{local}", local),
+        # a semana termina HOJE: sem o teto, consultar um dia passado somaria
+        # tudo que veio depois dele
+        (dia,) + (inicio_semana, dia) * 5)]
     pend = db.execute("""
         SELECT COUNT(*) FILTER (WHERE status <> 'resolvida') AS abertas,
                COUNT(*) FILTER (WHERE status <> 'resolvida'
