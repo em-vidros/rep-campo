@@ -89,11 +89,23 @@ def enviar(db, dia=None, forcar=False, mandar=None):
     if not forcar and ja_foi_hoje(db, dia):
         return {"enviado": False, "motivo": "ja_enviado_hoje",
                 "dia": dia.isoformat()}
-    ok = bool(mandar(texto))
+    # Desde 27/11 o resumo traz a ficha inteira e pode passar dos 4096 do
+    # Telegram. Vai dividido em vez de truncado; so a PRIMEIRA parte decide
+    # o sucesso, senao uma segunda parte que falha marcaria o dia como nao
+    # enviado e o agendador repetiria o resumo inteiro no dia seguinte.
+    pedacos = dom.partes(texto)
+    ok = bool(mandar(pedacos[0]))
+    falhas = 0
+    if ok:
+        for pedaco in pedacos[1:]:
+            if not mandar(pedaco):
+                falhas += 1
     erro = ""
     if not ok:
         from rep_campo.infra import alertas
         erro = getattr(alertas, "ULTIMO_ERRO_TG", "") or "sem canal configurado"
+    elif falhas:
+        erro = "%d de %d partes nao sairam" % (falhas, len(pedacos))
     _registrar(db, dia, ok, erro)
     return {"enviado": ok, "dia": dia.isoformat(), "erro": erro,
-            "caracteres": len(texto)}
+            "caracteres": len(texto), "partes": len(pedacos)}

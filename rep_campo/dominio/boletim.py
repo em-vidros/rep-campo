@@ -37,6 +37,114 @@ def _pct(parte, total):
     return round(100.0 * parte / total) if total else None
 
 
+RELATO_MAX = 700          # relato inteiro; o teto so evita um texto monstro
+TEXTO_MAX = 220           # objetivo, assunto, risco, proximo passo
+
+
+def _linha_rotulo(rotulo, valor, tamanho=TEXTO_MAX):
+    """Linha so existe se tiver conteudo - rotulo vazio e ruido."""
+    valor = " ".join(str(valor or "").split())
+    if not valor:
+        return None
+    return "  %s %s" % (rotulo, _esc(_corta(valor, tamanho)))
+
+
+def detalhe_da_ficha(f):
+    """A visita inteira, em linhas. Puro: recebe a ficha, devolve texto.
+
+    Por que detalhado desde 27/11: a gerencia comercial (6 gerentes) passou a
+    ler o resumo no Telegram em vez de abrir o painel. Com o relato cortado em
+    110 caracteres eles liam "o cliente reclamou do pra..." e precisavam
+    entrar no painel de qualquer forma - o resumo nao resumia, so avisava.
+    """
+    extra = f.get("extra") or {}
+    linhas = []
+
+    # 1. cabeca: quando, quem, qual cliente
+    hora = f.get("hora")
+    quem = _como_chamam(None, f.get("usuario_login"))
+    linhas.append("• %s%s · <b>%s</b>" % (
+        ("%s · " % _esc(hora)) if hora else "",
+        _esc(quem), _esc(f.get("cliente_nome") or "?")))
+
+    # 2. onde e o que foi a ficha
+    ident = [x for x in (f.get("municipio"), f.get("cliente_codigo")) if x]
+    if f.get("prospect"):
+        ident.append("prospect")
+    classe = [x for x in (f.get("tipo"), f.get("canal")) if x]
+    termo = extra.get("termometro")
+    if termo:
+        classe.append("termometro %s" % termo)
+    if ident or classe:
+        linhas.append("  %s" % _esc(" · ".join(ident + classe)))
+
+    # 3. o miolo da visita
+    for rotulo, valor in (("Assunto:", extra.get("assunto")),
+                          ("Objetivo:", f.get("objetivo"))):
+        ln = _linha_rotulo(rotulo, valor)
+        if ln:
+            linhas.append(ln)
+    relato = " ".join(str(f.get("relato") or "").split())
+    if relato:
+        linhas.append("  <i>%s</i>" % _esc(_corta(relato, RELATO_MAX)))
+
+    # 4. risco e oportunidade com o motivo, nao so o emoji
+    if f.get("risco"):
+        linhas.append(_linha_rotulo("⚠️ Risco:", extra.get("risco_qual"))
+                      or "  ⚠️ Risco apontado, sem detalhe")
+    if f.get("oportunidade"):
+        alvo = extra.get("produto") or extra.get("potencial_mes")
+        linhas.append(_linha_rotulo("💰 Oportunidade:", alvo)
+                      or "  💰 Oportunidade apontada")
+    for rotulo, chave in (("Concorrente:", "concorrente"),
+                          ("Compra de:", "compra_de_quem"),
+                          ("Condicao:", "condicao_pagamento"),
+                          ("Prazo de entrega:", "prazo_entrega")):
+        ln = _linha_rotulo(rotulo, extra.get(chave))
+        if ln:
+            linhas.append(ln)
+
+    # 5. o compromisso que ficou
+    passo = " ".join(str(f.get("proximo_passo") or "").split())
+    if passo:
+        de_quem = [x for x in (f.get("prox_responsavel"), f.get("prox_data")) if x]
+        linhas.append("  → %s%s" % (
+            _esc(_corta(passo, TEXTO_MAX)),
+            " (%s)" % _esc(", ".join(de_quem)) if de_quem else ""))
+    ln = _linha_rotulo("Encaminhado a", f.get("encaminhado_para"), 60)
+    if ln:
+        linhas.append(ln)
+
+    # 6. ocorrencia e experiencia do cliente
+    if f.get("ocorrencia_num"):
+        detalhe = [x for x in (f.get("problema_tipo"),
+                               extra.get("problema_tipo")) if x]
+        linhas.append("  🔧 Ocorrencia %s%s" % (
+            _esc(f["ocorrencia_num"]),
+            " · %s" % _esc(detalhe[0]) if detalhe else ""))
+    if f.get("exp_nota") is not None:
+        nota = int(f["exp_nota"])
+        cara = " 👎" if nota <= 6 else (" 👍" if nota >= 9 else "")
+        etapa = f.get("exp_etapa")
+        coment = " ".join(str(f.get("exp_comentario") or "").split())
+        linhas.append("  Experiencia %s: nota %d%s%s" % (
+            _esc(etapa or "do cliente"), nota, cara,
+            ' - "%s"' % _esc(_corta(coment, 160)) if coment else ""))
+
+    # 7. provas: GPS e foto valem uma linha curta, nao um paragrafo
+    provas = []
+    if f.get("lat"):
+        provas.append("📍 GPS")
+    if f.get("foto_arquivo"):
+        provas.append("📷 foto")
+    # "leve" e o padrao de quase toda ficha: repetir em 13 linhas e ruido.
+    if f.get("nivel_evidencia") and f["nivel_evidencia"] != "leve":
+        provas.append("evidencia %s" % f["nivel_evidencia"])
+    if provas:
+        linhas.append("  %s" % _esc(" · ".join(provas)))
+    return linhas
+
+
 def montar(dia, dados):
     """dia = date; dados = saida de repositorios.numeros_do_boletim."""
     reps = dados.get("reps") or []
@@ -107,29 +215,14 @@ def montar(dia, dados):
     fichas = dados.get("fichas_do_dia") or []
     if fichas:
         linhas.append("")
-        linhas.append("<b>O QUE ACONTECEU HOJE</b>")
+        linhas.append("<b>COMO FOI CADA VISITA</b>")
         for f in fichas:
-            marcas = ""
-            if f.get("oportunidade"):
-                marcas += " 💰"
-            if f.get("risco"):
-                marcas += " ⚠️"
-            if f.get("ocorrencia_num"):
-                marcas += " 🔧"
-            if f.get("exp_nota") is not None and int(f["exp_nota"]) <= 6:
-                marcas += " 👎"
-            onde = f.get("municipio")
-            cabeca = "• %s · %s%s%s" % (
-                _esc(_como_chamam(None, f.get("usuario_login"))),
-                _esc(f.get("cliente_nome") or "?"),
-                " (%s)" % _esc(onde) if onde else "", marcas)
-            linhas.append(cabeca)
-            relato = " ".join(str(f.get("relato") or "").split())
-            if relato:
-                linhas.append("  <i>%s</i>" % _esc(_corta(relato, 110)))
+            linhas.append("")
+            linhas.extend(detalhe_da_ficha(f))
         sobra = int(dados.get("total_do_dia") or 0) - len(fichas)
         if sobra > 0:
-            linhas.append("  <i>+%d ficha%s no painel</i>"
+            linhas.append("")
+            linhas.append("<i>+%d ficha%s no painel</i>"
                           % (sobra, "s" if sobra > 1 else ""))
 
     pend = []
@@ -152,17 +245,48 @@ def montar(dia, dados):
 
     linhas.append("")
     linhas.append('<a href="%s">abrir o painel</a>' % PAINEL)
-    return _cabe_no_telegram("\n".join(linhas))
+    return "\n".join(linhas)
 
 
 LIMITE_TELEGRAM = 4096
+RODAPE_MAX = len("\n<i>(99 de 99)</i>")
 
 
-def _cabe_no_telegram(texto):
-    """Acima de 4096 o Telegram recusa a mensagem inteira - e o resumo do dia
-    sumiria justamente no dia mais movimentado."""
-    if len(texto) <= LIMITE_TELEGRAM:
-        return texto
-    rodape = '\n\n<i>(resumo cortado)</i>\n<a href="%s">abrir o painel</a>' % PAINEL
-    corte = texto[:LIMITE_TELEGRAM - len(rodape)]
-    return corte.rsplit("\n", 1)[0] + rodape
+def partes(texto, limite=LIMITE_TELEGRAM):
+    """Divide o resumo em mensagens que o Telegram aceita.
+
+    Acima de 4096 caracteres o Telegram recusa a mensagem INTEIRA. Antes o
+    texto era truncado, o que apagava justamente o fim do dia mais movimentado
+    - e o fim e onde estao as ultimas visitas. Dividir preserva tudo.
+
+    Corta entre linhas, nunca no meio de uma: HTML partido no meio de uma tag
+    faz o Telegram recusar a mensagem.
+    """
+    cabeca = texto.split("\n", 1)[0]
+    continua = "%s <i>(continuacao)</i>\n" % cabeca
+    # O teto desconta o que a divisao ACRESCENTA depois: a cabeca de
+    # continuacao e o "(2 de 3)". Uma reserva fixa nao servia - a cabeca
+    # carrega a data e passava dos 40 caracteres, e a parte 2 saia com 4104.
+    # O Telegram recusa a mensagem inteira acima de 4096, nao corta.
+    teto = limite - len(continua) - RODAPE_MAX
+    # Agrupa por paragrafo: cada ficha e um paragrafo e precisa chegar
+    # inteira. Dividir linha a linha partiria uma visita entre duas
+    # mensagens, e o leitor veria o relato sem saber de quem era.
+    blocos, atual, tam = [], [], 0
+    for par in texto.split("\n\n"):
+        if len(par) > teto:                      # paragrafo sozinho estoura
+            par = par[:teto - 3] + "..."
+        if atual and tam + len(par) + 2 > teto:
+            blocos.append("\n\n".join(atual))
+            atual, tam = [], 0
+        atual.append(par)
+        tam += len(par) + 2
+    if atual:
+        blocos.append("\n\n".join(atual))
+    if len(blocos) <= 1:
+        return blocos or [texto]
+    saida = []
+    for i, b in enumerate(blocos):
+        corpo = b if i == 0 else continua + b
+        saida.append("%s\n<i>(%d de %d)</i>" % (corpo, i + 1, len(blocos)))
+    return saida

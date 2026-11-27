@@ -7,6 +7,7 @@ lida de 3 jeitos diferentes e mudar uma coluna exigia caçar SQL espalhado.
 Agora o web chama estas funções e a aplicação orquestra — SQL mora aqui só.
 """
 from collections import Counter
+import json
 
 
 # --- acesso / auth ---
@@ -788,22 +789,53 @@ def numeros_do_boletim(db, dia, inicio_semana):
             "buscas_endereco": pend["buscas"]}
 
 
-def fichas_do_dia(db, dia, limite=12):
-    """O que foi registrado hoje, para o resumo contar o que aconteceu.
+def fichas_do_dia(db, dia, limite=40):
+    """O que foi registrado hoje, inteiro, para o resumo contar a visita.
 
     O numero diz se trabalharam; so o relato diz o que encontraram. Com o
     volume atual (0 a 13 por dia) listar e mais honesto do que resumir.
+
+    Desde 27/11 vem a ficha completa, nao so o relato cortado: a gerencia
+    comercial passou a ler o resumo no lugar de abrir o painel. O limite
+    subiu de 12 para 40 porque o texto agora se divide em varias mensagens
+    em vez de ser truncado - cortar em 12 escondia o fim do dia movimentado.
+
+    extra_json e lido aqui, nao no dominio: 'assunto', 'termometro' e
+    'risco_qual' sao os campos mais preenchidos da ficha e viravam um emoji
+    so. O LIKE em texto que havia antes acertava por sorte - bastava o app
+    gravar o JSON sem espaco depois dos dois pontos para o risco desaparecer
+    do resumo sem ninguem notar.
     """
     local = "(recebido_em::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date"
-    return [dict(r) for r in db.execute("""
-        SELECT usuario_login, tipo, cliente_nome, municipio, relato,
-               ocorrencia_num, exp_nota,
-               COALESCE(extra_json,'') LIKE '%%"oportunidade": "sim"%%' AS oportunidade,
-               COALESCE(extra_json,'') LIKE '%%"risco": "sim"%%' AS risco
+    hora = "(recebido_em::timestamptz AT TIME ZONE 'America/Sao_Paulo')"
+    linhas = db.execute("""
+        SELECT usuario_login, tipo, canal, cliente_codigo, cliente_nome,
+               prospect, municipio, objetivo, relato, proximo_passo,
+               prox_responsavel, prox_data, encaminhado_para,
+               nivel_evidencia, problema_tipo, ocorrencia_num,
+               exp_etapa, exp_nota, exp_comentario,
+               lat, foto_arquivo, extra_json,
+               to_char({hora}, 'HH24:MI') AS hora
           FROM fichas WHERE {local} = %s
          ORDER BY recebido_em
          LIMIT %s
-    """.replace("{local}", local), (dia, limite))]
+    """.replace("{local}", local).replace("{hora}", hora), (dia, limite))
+    saida = []
+    for r in linhas:
+        f = dict(r)
+        extra = {}
+        if f.get("extra_json"):
+            try:
+                lido = json.loads(f["extra_json"])
+                if isinstance(lido, dict):
+                    extra = lido
+            except (ValueError, TypeError):
+                extra = {}
+        f["extra"] = extra
+        f["oportunidade"] = str(extra.get("oportunidade", "")).lower() == "sim"
+        f["risco"] = str(extra.get("risco", "")).lower() == "sim"
+        saida.append(f)
+    return saida
 
 
 def contar_fichas_do_dia(db, dia):

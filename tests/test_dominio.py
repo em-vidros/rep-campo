@@ -261,3 +261,68 @@ def test_bootstrap_entrega_o_que_a_tela_pede():
         entregues = set(re.findall(r'"([a-z_]+)":', fh.read()))
     faltando = {p for p in pedidos if p not in entregues}
     assert not faltando, "app.js pede do CFG e o bootstrap nao manda: %s" % sorted(faltando)
+
+
+def test_detalhe_da_ficha_mostra_o_que_o_rep_escreveu():
+    """Campo preenchido na ficha tem de aparecer no resumo.
+
+    O risco e o 'assunto' viviam dentro do extra_json e o resumo os reduzia a
+    um emoji: o gestor lia "⚠️" sem saber do que se tratava.
+    """
+    from rep_campo.dominio import boletim as dom
+    f = {"hora": "14:32", "usuario_login": "sipiao", "cliente_nome": "VIDRACARIA X",
+         "municipio": "Imperatriz", "tipo": "comercial", "canal": "presencial",
+         "objetivo": "apresentar laminado", "relato": "Cliente topou testar.",
+         "proximo_passo": "enviar proposta", "prox_responsavel": "Marcia",
+         "ocorrencia_num": "0042", "exp_nota": 5, "exp_comentario": "demorou",
+         "risco": True, "oportunidade": True,
+         "extra": {"assunto": "laminado", "risco_qual": "preco do concorrente",
+                   "termometro": "5 - quente", "produto": "Engenharia"}}
+    texto = "\n".join(dom.detalhe_da_ficha(f))
+    for esperado in ("14:32", "Sipiao", "VIDRACARIA X", "Imperatriz", "laminado",
+                     "Cliente topou testar", "preco do concorrente", "Engenharia",
+                     "enviar proposta", "Marcia", "0042", "nota 5", "demorou",
+                     "5 - quente"):
+        assert esperado in texto, "o resumo perdeu %r" % esperado
+
+
+def test_ficha_vazia_nao_gera_rotulo_sem_conteudo():
+    """Ficha sem nada preenchido nao pode render 'Assunto:' vazio."""
+    from rep_campo.dominio import boletim as dom
+    linhas = dom.detalhe_da_ficha({"usuario_login": "islanno"})
+    assert len(linhas) == 1, linhas
+    for proibido in ("Assunto:", "Objetivo:", "Risco", "Ocorrencia", "nota"):
+        assert proibido not in linhas[0]
+
+
+def test_nota_zero_de_experiencia_nao_desaparece():
+    """0 e falsy: um `if nota` esconderia justamente a pior avaliacao."""
+    from rep_campo.dominio import boletim as dom
+    linhas = dom.detalhe_da_ficha({"usuario_login": "x", "exp_nota": 0})
+    assert any("nota 0" in l for l in linhas), linhas
+
+
+def test_resumo_dividido_nunca_passa_do_limite_do_telegram():
+    """Acima de 4096 o Telegram recusa a mensagem INTEIRA, nao corta.
+
+    A reserva para a cabeca de continuacao e para o "(2 de 3)" tem de sair do
+    teto de cada parte - com reserva fixa a parte 2 saia com 4104 e sumia.
+    """
+    from rep_campo.dominio import boletim as dom
+    casos = ["", "uma linha so", "<b>cab</b>\n\n" + "z" * 9000,
+             "<b>REP Campo</b> · terca-feira, 03/11/2026\n\n" + "\n\n".join(
+                 "• v%d\n  %s" % (i, "x" * 200) for i in range(500))]
+    for texto in casos:
+        for parte in dom.partes(texto):
+            assert len(parte) <= dom.LIMITE_TELEGRAM, len(parte)
+
+
+def test_divisao_preserva_todas_as_fichas_inteiras():
+    """Dividir no meio de uma ficha deixaria o relato sem dono."""
+    from rep_campo.dominio import boletim as dom
+    texto = "<b>REP Campo</b> · 27/11\n\n" + "\n\n".join(
+        "• visita %d\n  relato da %d" % (i, i) for i in range(200))
+    partes = dom.partes(texto)
+    assert sum(p.count("relato da") for p in partes) == 200
+    for p in partes[1:]:
+        assert "(continuacao)" in p.split("\n")[0]
