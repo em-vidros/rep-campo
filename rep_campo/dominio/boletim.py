@@ -5,8 +5,10 @@ O resumo existe para tornar a AUSENCIA visivel. Painel so mostra quem
 registrou; um dia sem ficha nenhuma nao aparece em lugar nenhum e some. Por
 isso o zero vem primeiro e com nome, e nao ha dia sem mensagem.
 """
+from . import catalogos as C
 from .feriados import CIDADE_DA_BASE, dias_uteis_na_semana
 from .metas import META_DIA_UTIL, situacao
+from .visitas import grupo_da_interacao, rotulo_do_local
 
 DIAS = ["segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo"]
 PAINEL = "https://rep-campo.vercel.app/painel"
@@ -71,7 +73,10 @@ def detalhe_da_ficha(f):
     ident = [x for x in (f.get("municipio"), f.get("cliente_codigo")) if x]
     if f.get("prospect"):
         ident.append("prospect")
-    classe = [x for x in (f.get("tipo"), f.get("canal")) if x]
+    # o lugar e mais especifico que o canal ("Obra / canteiro" x "presencial")
+    # e ja diz o canal quando e remoto, entao substitui em vez de somar.
+    onde = rotulo_do_local(f.get("local_interacao"))
+    classe = [x for x in (f.get("tipo"), onde or f.get("canal")) if x]
     termo = extra.get("termometro")
     if termo:
         classe.append("termometro %s" % termo)
@@ -214,11 +219,19 @@ def montar(dia, dados):
 
     fichas = dados.get("fichas_do_dia") or []
     if fichas:
-        linhas.append("")
-        linhas.append("<b>COMO FOI CADA VISITA</b>")
-        for f in fichas:
+        # Separado em rua / nossa unidade / remoto por pedido do Ricardo
+        # (04/12/2026): visita na rua, cliente que veio ao balcao e contato por
+        # telefone sao esforcos diferentes e nao podiam seguir na mesma pilha.
+        for grupo, titulo in C.GRUPOS_INTERACAO:
+            do_grupo = [f for f in fichas
+                        if grupo_da_interacao(f.get("local_interacao")) == grupo]
+            if not do_grupo:
+                continue
             linhas.append("")
-            linhas.extend(detalhe_da_ficha(f))
+            linhas.append("<b>%s (%d)</b>" % (titulo, len(do_grupo)))
+            for f in do_grupo:
+                linhas.append("")
+                linhas.extend(detalhe_da_ficha(f))
         sobra = int(dados.get("total_do_dia") or 0) - len(fichas)
         if sobra > 0:
             linhas.append("")

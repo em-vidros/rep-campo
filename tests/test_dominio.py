@@ -326,3 +326,67 @@ def test_divisao_preserva_todas_as_fichas_inteiras():
     assert sum(p.count("relato da") for p in partes) == 200
     for p in partes[1:]:
         assert "(continuacao)" in p.split("\n")[0]
+
+
+def test_local_da_interacao_aceita_o_lugar_que_o_rep_marcou():
+    from rep_campo.dominio.visitas import local_valido
+    assert local_valido("obra", "presencial") == "obra"
+    assert local_valido("NOSSA_UNIDADE", "presencial") == "nossa_unidade"
+
+
+def test_canal_remoto_manda_no_lugar_mesmo_se_a_tela_mandar_outro():
+    """Telefone e ligacao, video e videoconferencia - nao se discute.
+
+    Sem isto um valor velho preso no aparelho gravaria "almoco com o cliente"
+    numa ficha de telefone, e a contagem de visitas na rua subiria sozinha.
+    """
+    from rep_campo.dominio.visitas import local_valido
+    assert local_valido("refeicao", "telefone") == "ligacao"
+    assert local_valido("obra", "video") == "videoconferencia"
+    assert local_valido("", "telefone") == "ligacao"
+
+
+def test_presencial_sem_lugar_fica_vazio_em_vez_de_chutar():
+    """Preencher "loja do cliente" por omissao inventaria visita nao medida."""
+    from rep_campo.dominio.visitas import local_valido
+    assert local_valido("", "presencial") is None
+    assert local_valido("bar do ze", "presencial") is None
+    assert local_valido(None, "presencial") is None
+
+
+def test_resumo_separa_rua_unidade_e_remoto():
+    from datetime import date
+    from rep_campo.dominio import boletim as dom
+    fichas = [
+        {"usuario_login": "sipiao", "cliente_nome": "A", "local_interacao": "obra"},
+        {"usuario_login": "sipiao", "cliente_nome": "B", "local_interacao": "refeicao"},
+        {"usuario_login": "islanno", "cliente_nome": "C", "local_interacao": "nossa_unidade"},
+        {"usuario_login": "islanno", "cliente_nome": "D", "local_interacao": "ligacao"},
+    ]
+    t = dom.montar(date(2026, 12, 4),
+                   {"fichas_do_dia": fichas, "total_do_dia": 4})
+    assert "VISITAS NA RUA (2)" in t, t
+    assert "ATENDIMENTO NAS NOSSAS UNIDADES (1)" in t
+    assert "CONTATOS REMOTOS (1)" in t
+    # a ordem importa: a rua vem primeiro, o remoto por ultimo
+    assert t.index("VISITAS NA RUA") < t.index("ATENDIMENTO NAS NOSSAS")
+    assert t.index("ATENDIMENTO NAS NOSSAS") < t.index("CONTATOS REMOTOS")
+
+
+def test_ficha_antiga_sem_local_nao_entra_na_conta_de_visita_de_rua():
+    """100+ fichas sao anteriores ao campo; contar como rua falsearia o numero."""
+    from datetime import date
+    from rep_campo.dominio import boletim as dom
+    t = dom.montar(date(2026, 12, 4),
+                   {"total_do_dia": 1,
+                    "fichas_do_dia": [{"usuario_login": "x", "cliente_nome": "Z"}]})
+    assert "SEM LOCAL INFORMADO (1)" in t, t
+    assert "VISITAS NA RUA" not in t
+
+
+def test_linha_da_ficha_mostra_o_lugar_no_lugar_do_canal():
+    from rep_campo.dominio import boletim as dom
+    linhas = dom.detalhe_da_ficha({"usuario_login": "x", "tipo": "comercial",
+                                   "canal": "presencial", "local_interacao": "refeicao"})
+    assert any("Almoco / cafe / restaurante" in l for l in linhas), linhas
+    assert not any("presencial" in l for l in linhas), linhas

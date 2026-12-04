@@ -282,6 +282,10 @@ COLUNAS = [
     "ALTER TABLE viagem_clientes ADD COLUMN IF NOT EXISTS justificado_em TEXT",
     # por onde a interacao aconteceu: presencial, video chamada ou telefone
     "ALTER TABLE fichas ADD COLUMN IF NOT EXISTS canal TEXT DEFAULT 'presencial'",
+    # onde a interacao aconteceu (04/12/2026). Sem DEFAULT: ficha antiga fica
+    # NULL e o resumo a mostra como "sem local informado" em vez de inventar
+    # que foi na loja do cliente.
+    "ALTER TABLE fichas ADD COLUMN IF NOT EXISTS local_interacao TEXT",
 ]
 
 

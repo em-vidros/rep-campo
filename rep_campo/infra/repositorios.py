@@ -814,7 +814,7 @@ def fichas_do_dia(db, dia, limite=40):
                prox_responsavel, prox_data, encaminhado_para,
                nivel_evidencia, problema_tipo, ocorrencia_num,
                exp_etapa, exp_nota, exp_comentario,
-               lat, foto_arquivo, extra_json,
+               lat, foto_arquivo, extra_json, local_interacao,
                to_char({hora}, 'HH24:MI') AS hora
           FROM fichas WHERE {local} = %s
          ORDER BY recebido_em

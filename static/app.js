@@ -90,6 +90,17 @@ function desenharCanais() {
   });
 }
 
+/* Os lugares fisicos. Ligacao e videoconferencia ficam FORA da lista: quando o
+   canal e remoto o servidor deriva o lugar do proprio canal, e oferecer as duas
+   coisas deixaria o representante marcar "almoco" numa ficha de telefone. */
+function desenharLocais() {
+  const sel = $('f-local');
+  if (!sel) return;
+  const fisicos = (CFG.locais_interacao || []).filter(x => x.grupo !== 'remoto');
+  sel.innerHTML = '<option value="">escolha onde a interacao aconteceu</option>' +
+    fisicos.map(x => `<option value="${esc(x.id)}">${esc(x.rot)}</option>`).join('');
+}
+
 /* O que muda de exigencia conforme o canal. */
 function ajustarPorCanal() {
   const remoto = canalRemoto(canalAtual);
@@ -99,6 +110,9 @@ function ajustarPorCanal() {
   if (foto) foto.classList.toggle('oculto', canalAtual === 'telefone');
   const cont = $('contador-relato');
   if (cont) cont.dataset.min = relatoMinimo();
+  // em ligacao e video o lugar E o canal: perguntar de novo seria repetir
+  const local = $('bloco-local');
+  if (local) local.classList.toggle('oculto', remoto);
 }
 
 const relatoMinimo = () => {
@@ -703,6 +717,10 @@ $('form-ficha').addEventListener('submit', async ev => {
       ? 'Escreva o proximo passo, ou marque "sem pendencia".'
       : 'O proximo passo e obrigatorio - sem ele a visita nao conta.');
   }
+  // obrigatorio so no presencial: opcional viraria 60% em branco em tres
+  // semanas, e indicador pela metade nao mede nada
+  if (!canalRemoto(canalAtual) && !($('f-local') || {}).value)
+    erros.push('Diga onde foi a interacao.');
   // por telefone nao ha o que fotografar: exigir foto so impediria o registro
   if (FOTO_OBRIGATORIA.includes(tipoAtual) && !fotoDataUrl && canalAtual !== 'telefone')
     erros.push('Este tipo de visita exige foto.');
@@ -758,6 +776,7 @@ $('form-ficha').addEventListener('submit', async ev => {
     : CFG.clientes.find(c => c.nome === cliente);
   const ficha = {
     uuid: uuid(), tipo: tipoAtual, canal: canalAtual,
+    local_interacao: ($('f-local') || {}).value || null,
     cliente_codigo: achado ? achado.codigo : null,
     cliente_nome: cliente,
     prospect: $('f-prospect').checked || !achado ? 1 : 0,
@@ -793,6 +812,7 @@ function limparForm() {
   $('form-ficha').reset();
   clienteEscolhido = null;
   canalAtual = 'presencial';
+  if ($('f-local')) $('f-local').value = '';
   $('f-sem-pendencia').checked = false;
   const blocoPasso = $('f-passo').closest('fieldset') || $('f-passo').parentNode;
   blocoPasso.classList.remove('apagado');
@@ -923,6 +943,7 @@ document.querySelectorAll('.cartao-tipo').forEach(b => b.onclick = () => {
   montarCampos(tipoAtual);
   ajustarBlocoPasso(tipoAtual);
   desenharCanais();
+  desenharLocais();
   ajustarPorCanal();
   montarExperiencia(tipoAtual);
   montarEvidencias(tipoAtual);

@@ -105,6 +105,42 @@ CANAIS_VALIDOS = tuple(c["id"] for c in CANAIS_VISITA)
 CANAIS_REMOTOS = ("telefone", "video")
 CANAL_PADRAO = "presencial"
 
+# ONDE a interacao aconteceu. O canal acima diz o MEIO (e ja decide foto, GPS e
+# tamanho de relato); este campo diz o LUGAR, para medir onde o contato nasce.
+# Ligacao e videoconferencia entram na MESMA lista de proposito: sao interacao,
+# e o Ricardo quer os tres mundos separados no resumo (rua / nossa unidade /
+# remoto). Lista fechada: "lanchonete", "Lanchonete" e "lanchonete do posto"
+# digitados a mao viram tres lugares e nada se compara ao longo do tempo.
+LOCAIS_INTERACAO = [
+    {"id": "loja_cliente", "rot": "Loja do cliente", "grupo": "rua"},
+    {"id": "obra", "rot": "Obra / canteiro", "grupo": "rua"},
+    {"id": "escritorio_cliente", "rot": "Escritorio do cliente", "grupo": "rua"},
+    {"id": "refeicao", "rot": "Almoco / cafe / restaurante", "grupo": "rua"},
+    {"id": "evento", "rot": "Evento / feira / treinamento", "grupo": "rua"},
+    {"id": "outro_local", "rot": "Outro local de encontro", "grupo": "rua"},
+    {"id": "nossa_unidade", "rot": "Nossa unidade (o cliente veio ao balcao)",
+     "grupo": "unidade"},
+    {"id": "nossa_fabrica", "rot": "Nossa fabrica (visita tecnica, showroom)",
+     "grupo": "unidade"},
+    {"id": "ligacao", "rot": "Ligacao", "grupo": "remoto"},
+    {"id": "videoconferencia", "rot": "Videoconferencia", "grupo": "remoto"},
+]
+LOCAIS_VALIDOS = tuple(x["id"] for x in LOCAIS_INTERACAO)
+GRUPO_POR_LOCAL = {x["id"]: x["grupo"] for x in LOCAIS_INTERACAO}
+
+# No remoto o lugar E o canal: perguntar de novo seria pedir ao representante
+# que repita o que ele acabou de marcar, e campo repetido vem preenchido errado.
+LOCAL_POR_CANAL_REMOTO = {"telefone": "ligacao", "video": "videoconferencia"}
+
+# Como o resumo diario separa as interacoes. "sem_local" existe para as fichas
+# anteriores a este campo (04/12/2026) - some sozinho conforme o dia vira.
+GRUPOS_INTERACAO = [
+    ("rua", "VISITAS NA RUA"),
+    ("unidade", "ATENDIMENTO NAS NOSSAS UNIDADES"),
+    ("remoto", "CONTATOS REMOTOS"),
+    ("sem_local", "SEM LOCAL INFORMADO"),
+]
+
 # No telefone o relato e mais curto por natureza: o contato tambem e.
 RELATO_MIN_TELEFONE = 20
 

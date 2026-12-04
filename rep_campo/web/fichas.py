@@ -70,6 +70,8 @@ def bootstrap():
         "tipos_passo_opcional": list(C.TIPOS_PASSO_OPCIONAL),
         "canais_visita": C.CANAIS_VISITA,
         "canais_remotos": list(C.CANAIS_REMOTOS),
+        "locais_interacao": C.LOCAIS_INTERACAO,
+        "local_por_canal_remoto": C.LOCAL_POR_CANAL_REMOTO,
         "relato_min_telefone": C.RELATO_MIN_TELEFONE,
         "relato_min_cadastro": C.RELATO_MIN_CADASTRO,
         "etapas_jornada": C.ETAPAS_JORNADA,

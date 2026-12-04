@@ -30,6 +30,38 @@ def canal_valido(valor):
     return v if v in CANAIS_VALIDOS else CANAL_PADRAO
 
 
+def local_valido(valor, canal="presencial"):
+    """O lugar da interacao, coerente com o canal.
+
+    No remoto o canal MANDA: telefone e ligacao, video e videoconferencia, nao
+    importa o que a tela enviou - senao bastaria o aparelho mandar um valor
+    velho para aparecer "almoco" numa ficha de telefone.
+    Presencial sem lugar devolve None em vez de um palpite: "loja do cliente"
+    por omissao encheria o indicador de visitas que ninguem registrou, e o
+    resumo mostraria um numero que nao foi medido.
+    """
+    from .catalogos import LOCAIS_VALIDOS, LOCAL_POR_CANAL_REMOTO
+    if canal in LOCAL_POR_CANAL_REMOTO:
+        return LOCAL_POR_CANAL_REMOTO[canal]
+    v = (valor or "").strip().lower()
+    return v if v in LOCAIS_VALIDOS else None
+
+
+def grupo_da_interacao(local):
+    """rua / unidade / remoto - e sem_local para o que veio antes do campo."""
+    from .catalogos import GRUPO_POR_LOCAL
+    return GRUPO_POR_LOCAL.get((local or "").strip().lower(), "sem_local")
+
+
+def rotulo_do_local(local):
+    from .catalogos import LOCAIS_INTERACAO
+    alvo = (local or "").strip().lower()
+    for x in LOCAIS_INTERACAO:
+        if x["id"] == alvo:
+            return x["rot"]
+    return ""
+
+
 def relato_minimo(canal, tipo=None):
     """Telefone e cadastro pedem menos texto; o resto segue a regra cheia."""
     from .catalogos import RELATO_MIN_CADASTRO, RELATO_OBRIGATORIO_MIN
