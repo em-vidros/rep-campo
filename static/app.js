@@ -719,7 +719,12 @@ $('form-ficha').addEventListener('submit', async ev => {
   }
   // obrigatorio so no presencial: opcional viraria 60% em branco em tres
   // semanas, e indicador pela metade nao mede nada
-  if (!canalRemoto(canalAtual) && !($('f-local') || {}).value)
+  // ...mas so cobra se a lista de lugares chegou. Com a copia velha do bootstrap
+  // guardada no aparelho o select vem vazio, e exigir escolha ali trancaria o
+  // representante fora do app inteiro: nenhuma ficha salvaria. Melhor ficha sem
+  // o lugar do que visita nao registrada.
+  const temLocais = ($('f-local') || { options: [] }).options.length > 1;
+  if (temLocais && !canalRemoto(canalAtual) && !($('f-local') || {}).value)
     erros.push('Diga onde foi a interacao.');
   // por telefone nao ha o que fotografar: exigir foto so impediria o registro
   if (FOTO_OBRIGATORIA.includes(tipoAtual) && !fotoDataUrl && canalAtual !== 'telefone')

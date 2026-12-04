@@ -1,5 +1,5 @@
 /* REP Campo - service worker. Cache do app shell para funcionar offline. */
-const CACHE = 'rep-campo-v32';
+const CACHE = 'rep-campo-v33';
 const SHELL = [
   '/static/app.js', '/static/styles.css', '/static/viagens.js',
   '/static/dicas.js', '/static/painel.css', '/static/logo_em_vidros.svg',
@@ -11,6 +11,14 @@ const SHELL = [
 // de proposito: offline o app refaz a conta com as fichas do aparelho, e a conta
 // nova vale mais que a copia velha do servidor.
 const LEITURA = /^\/api\/(bootstrap|rotas|viagens|visitas-avulsas)(\/|$)/;
+
+// O codigo do app: rede primeiro, cache como reserva. A pagina HTML vem da rede
+// toda vez que o app abre, mas o JS vinha do cache - entao a tela nova ficava
+// conversando com o codigo velho. Foi o que pegou o Islanno em 04/12/2026: o
+// campo "Onde foi" apareceu na tela e nenhuma opcao entrou nele, porque quem
+// preenche as opcoes mora no app.js que o aparelho nao tinha baixado ainda.
+// Sem sinal cai no cache e nada muda para quem esta na rua.
+const CODIGO = /^\/static\/(app|viagens|dicas)\.js$|^\/static\/(styles|painel)\.css$/;
 
 // So guarda pagina que veio inteira. Com a sessao vencida o servidor manda para
 // /login, e guardar aquilo no lugar do app deixaria o REP olhando uma tela de
@@ -73,6 +81,20 @@ self.addEventListener('fetch', ev => {
         }
         return resp;
       }).catch(() => caches.match(req).then(hit => hit || caches.match('/')))
+    );
+    return;
+  }
+
+  // codigo do app: rede primeiro, cache como reserva
+  if (CODIGO.test(url.pathname)) {
+    ev.respondWith(
+      fetch(req).then(resp => {
+        if (resp.ok && resp.type === 'basic') {
+          const copia = resp.clone();
+          caches.open(CACHE).then(c => c.put(req, copia));
+        }
+        return resp;
+      }).catch(() => caches.match(req))
     );
     return;
   }
